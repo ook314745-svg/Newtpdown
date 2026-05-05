@@ -1,193 +1,133 @@
 
 local Players = game:GetService("Players")
-local CoreGui = game:GetService("CoreGui")
-local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local Workspace = game:GetService("Workspace")
-local HttpService = game:GetService("HttpService")
-local LocalPlayer = Players.LocalPlayer
+local CoreGui = game:GetService("CoreGui")
+local player = Players.LocalPlayer
 
-
-local THEME = {
-    Container = Color3.fromRGB(20, 8, 35),
-    Accent = Color3.fromRGB(180, 80, 255),
-    Glow = Color3.fromRGB(160, 60, 255),
-    DarkPurple = Color3.fromRGB(30, 10, 50),
-    Text = Color3.fromRGB(245, 230, 255)
+local CONFIG = {
+    TELEPORT_OFFSET = Vector3.new(0, -8, 0),
+    TWEEN_SPEED = 0.08,
+    DEBOUNCE = 0.1,
+    THEME = {
+        PRIMARY = Color3.fromRGB(138, 43, 226),
+        SECONDARY = Color3.fromRGB(148, 0, 211),
+        ACCENT = Color3.fromRGB(186, 85, 211),
+        GLOW = Color3.fromRGB(200, 100, 255)
+    }
 }
 
-
-local function tween(obj, props, dur)
-    TweenService:Create(obj, TweenInfo.new(dur or 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props):Play()
-end
-
-local function createNeonGradient(parent, c1, c2, speed)
-    local grad = Instance.new("UIGradient")
-    grad.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, c1),
-        ColorSequenceKeypoint.new(0.5, c2),
-        ColorSequenceKeypoint.new(1, c1)
-    })
-    grad.Rotation = 0
-    grad.Parent = parent
-    RunService.Heartbeat:Connect(function()
-        grad.Rotation = (grad.Rotation + speed) % 360
+local function SetupAntiKill()
+    local char = player.Character
+    if not char then return end
+    local humanoid = char:FindFirstChildOfClass("Humanoid")
+    if not humanoid then return end
+    humanoid.HealthChanged:Connect(function(health)
+        if health <= 0 then
+            humanoid.Health = humanoid.MaxHealth
+            local hrp = char:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                hrp.CFrame = hrp.CFrame + Vector3.new(0, 5, 0)
+            end
+        end
+    end)
+    pcall(function()
+        local oldBreak = hookfunction(game.Players.LocalPlayer.Character.BreakJoints, function() return nil end)
     end)
 end
 
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "ZAIROS_V3"
+ScreenGui.Parent = CoreGui
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.ResetOnSpawn = false
 
-local char = LocalPlayer.Character
-local hrp = char and char:FindFirstChild("HumanoidRootPart")
-local hum = char and char:FindFirstChild("Humanoid")
+local MainButton = Instance.new("Frame")
+MainButton.Name = "TP_BUTTON"
+MainButton.Size = UDim2.new(0, 65, 0, 65)
+MainButton.Position = UDim2.new(0.02, 10, 0.12, 10)
+MainButton.BackgroundTransparency = 1
+MainButton.Parent = ScreenGui
+MainButton.Active = true
+MainButton.Draggable = true
 
-LocalPlayer.CharacterAdded:Connect(function(c)
-    char = c
-    hrp = c:WaitForChild("HumanoidRootPart")
-    hum = c:WaitForChild("Humanoid")
+local HoloBg = Instance.new("Frame")
+HoloBg.Name = "Bg"
+HoloBg.Size = UDim2.new(1, 0, 1, 0)
+HoloBg.BackgroundColor3 = CONFIG.THEME.PRIMARY
+HoloBg.BackgroundTransparency = 0.15
+HoloBg.BorderSizePixel = 0
+HoloBg.Parent = MainButton
+
+local Corner = Instance.new("UICorner")
+Corner.CornerRadius = UDim.new(0.3, 0)
+Corner.Parent = HoloBg
+
+local Gradient = Instance.new("UIGradient")
+Gradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, CONFIG.THEME.PRIMARY),
+    ColorSequenceKeypoint.new(0.5, CONFIG.THEME.SECONDARY),
+    ColorSequenceKeypoint.new(1, CONFIG.THEME.ACCENT)
+})
+Gradient.Parent = HoloBg
+
+spawn(function()
+    while true do
+        for i = 0, 360, 4 do
+            Gradient.Rotation = i
+            task.wait(0.02)
+        end
+    end
 end)
 
-local function performTpDown()
-    if not char or not hrp or not hum then return end
+local Text = Instance.new("TextLabel")
+Text.Size = UDim2.new(1, 0, 1, 0)
+Text.BackgroundTransparency = 1
+Text.Text = "TP\\nDOWN"
+Text.TextColor3 = Color3.fromRGB(255, 255, 255)
+Text.Font = Enum.Font.GothamBlack
+Text.TextSize = 13
+Text.TextScaled = true
+Text.Parent = MainButton
+
+local Stroke = Instance.new("UIStroke")
+Stroke.Color = CONFIG.THEME.SECONDARY
+Stroke.Thickness = 1.5
+Stroke.Parent = Text
+
+local ClickArea = Instance.new("TextButton")
+ClickArea.Size = UDim2.new(1, 0, 1, 0)
+ClickArea.BackgroundTransparency = 1
+ClickArea.Text = ""
+ClickArea.Parent = MainButton
+
+local lastTP = 0
+
+local function TeleportDown()
+    if tick() - lastTP < CONFIG.DEBOUNCE then return end
+    lastTP = tick()
+    local char = player.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    SetupAntiKill()
     
-  
-    hrp.AssemblyLinearVelocity = Vector3.zero
-    hrp.AssemblyAngularVelocity = Vector3.zero
-    
-    local rp = RaycastParams.new()
-    rp.FilterDescendantsInstances = {char}
-    rp.FilterType = Enum.RaycastFilterType.Exclude
-    rp.IgnoreWater = true
-    
-  
-    local startPos = hrp.Position + Vector3.new(0, 100, 0)
-    local result = Workspace:Raycast(startPos, Vector3.new(0, -500, 0), rp)
-    
-    if result then
-    
-        local targetY = result.Position.Y -20
-        
-       
-        local wasAnchored = hrp.Anchored
-        hrp.Anchored = false
-        hrp.CFrame = CFrame.new(hrp.Position.X, targetY, hrp.Position.Z) * hrp.CFrame.Rotation
-        task.wait(0.05)
-        hrp.Anchored = wasAnchored
-        
-      
-        hrp.AssemblyLinearVelocity = Vector3.zero
-    else
 
-        hrp.Anchored = true
-        hrp.CFrame = hrp.CFrame - Vector3.new(0, 30, 0)
-        task.wait(0.05)
-        hrp.Anchored = false
-        hrp.AssemblyLinearVelocity = Vector3.zero
-    end
-end
-
-
-local TpGui = Instance.new("ScreenGui")
-TpGui.Name = "TPDOWN_ZAIROS"
-TpGui.ResetOnSpawn = false
-TpGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
-TpGui.Parent = CoreGui
-
-
-local GlowFrame = Instance.new("Frame")
-GlowFrame.Name = "Glow"
-GlowFrame.Size = UDim2.new(0, 62, 0, 62)
-GlowFrame.BackgroundTransparency = 1
-GlowFrame.BorderSizePixel = 0
-GlowFrame.Parent = TpGui
-
-local glowStroke = Instance.new("UIStroke")
-glowStroke.Color = THEME.Glow
-glowStroke.Thickness = 3
-glowStroke.Transparency = 0.5
-glowStroke.Parent = GlowFrame
-
-local glowCorner = Instance.new("UICorner")
-glowCorner.CornerRadius = UDim.new(0, 16)
-glowCorner.Parent = GlowFrame
-
-
-local TpDownBtn = Instance.new("TextButton")
-TpDownBtn.Name = "TpDownCore"
-TpDownBtn.Size = UDim2.new(0, 55, 0, 55)
-TpDownBtn.BackgroundColor3 = THEME.Container
-TpDownBtn.BorderSizePixel = 0
-TpDownBtn.Text = "TP\nDOWN"
-TpDownBtn.TextColor3 = THEME.Text
-TpDownBtn.Font = Enum.Font.GothamBlack
-TpDownBtn.TextSize = 11
-TpDownBtn.TextWrapped = true
-TpDownBtn.AutoButtonColor = false
-TpDownBtn.Active = true
-TpDownBtn.Draggable = true
-TpDownBtn.Parent = TpGui
-
-createNeonGradient(TpDownBtn, THEME.DarkPurple, THEME.Accent, 2)
-
-local btnCorner = Instance.new("UICorner")
-btnCorner.CornerRadius = UDim.new(0, 14)
-btnCorner.Parent = TpDownBtn
-
-local TpStroke = Instance.new("UIStroke")
-TpStroke.Color = THEME.Accent
-TpStroke.Thickness = 2
-TpStroke.Transparency = 0.3
-TpStroke.Parent = TpDownBtn
-
-
-local function LoadPos()
-    local success, data = pcall(function()
-        return HttpService:JSONDecode(readfile("TPDOWN_Poss.json"))
+    hrp.Velocity = Vector3.new(0, 0, 0)
+    local target = hrp.Position + CONFIG.TELEPORT_OFFSET
+    TweenService:Create(hrp, TweenInfo.new(CONFIG.TWEEN_SPEED, Enum.EasingStyle.Quad), {CFrame = CFrame.new(target)}):Play()
+    local flash = Instance.new("Frame")
+    flash.Size = UDim2.new(1, 0, 1, 0)
+    flash.BackgroundColor3 = CONFIG.THEME.ACCENT
+    flash.Parent = HoloBg
+    TweenService:Create(flash, TweenInfo.new(0.1), {BackgroundTransparency = 1}):Play()
+    task.delay(0.1, function() flash:Destroy() end)
+    task.delay(0.1, function()
+        if hrp then hrp.Velocity = Vector3.new(0, -2, 0) end
     end)
-    if success and data then
-        TpDownBtn.Position = UDim2.new(data.XS, data.XO, data.YS, data.YO)
-    else
-        TpDownBtn.Position = UDim2.new(1, -130, 0.5, 65)
-    end
 end
 
-local function SavePos()
-    local pos = TpDownBtn.Position
-    writefile("TPDOWN_Pos.json", HttpService:JSONEncode({
-        XS = pos.X.Scale, XO = pos.X.Offset,
-        YS = pos.Y.Scale, YO = pos.Y.Offset
-    }))
-end
+ClickArea.MouseButton1Click:Connect(TeleportDown)
+ClickArea.TouchTap:Connect(TeleportDown)
 
-pcall(LoadPos)
-
-
-local saveDebounce
-TpDownBtn.Changed:Connect(function(prop)
-    if prop ~= "Position" then return end
-    local pos = TpDownBtn.Position
-    GlowFrame.Position = UDim2.new(pos.X.Scale, pos.X.Offset - 4, pos.Y.Scale, pos.Y.Offset - 4)
-    
-    if saveDebounce then task.cancel(saveDebounce) end
-    saveDebounce = task.delay(1, SavePos)
-end)
-
-
-TpDownBtn.MouseEnter:Connect(function()
-    tween(TpDownBtn, {BackgroundColor3 = THEME.DarkPurple}, 0.2)
-    tween(TpStroke, {Transparency = 0, Thickness = 3}, 0.2)
-    tween(glowStroke, {Transparency = 0.2}, 0.2)
-end)
-
-TpDownBtn.MouseLeave:Connect(function()
-    tween(TpDownBtn, {BackgroundColor3 = THEME.Container}, 0.2)
-    tween(TpStroke, {Transparency = 0.3, Thickness = 2}, 0.2)
-    tween(glowStroke, {Transparency = 0.5}, 0.2)
-end)
-
-
-TpDownBtn.MouseButton1Click:Connect(function()
-    tween(TpDownBtn, {Size = UDim2.new(0, 52, 0, 52)}, 0.05)
-    task.wait(0.05)
-    tween(TpDownBtn, {Size = UDim2.new(0, 55, 0, 55)}, 0.1)
-    performTpDown()
-end)
+player.CharacterAdded:Connect(function() task.wait(0.3) SetupAntiKill() end)
+if player.Character then SetupAntiKill() end
